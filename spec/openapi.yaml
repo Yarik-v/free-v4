@@ -1,8 +1,8 @@
-openapi: 3.2.0
+openapi: 3.2.1
 info:
   title: 'Free API documentation · Kartina.TV'
   version: 4.0.0
-  description: "The public, anonymous API of the Kartina.TV free dashboard: the pages and blocks an editor\nassembles in the dashboard, the details cards of the titles they show, the streams of\nwhatever is marked free, and the radio stations. Response shapes mirror the middleware\n**API v4**, so a v4 client renders them with the same code. Paths differ only by the\n`/free/v4` prefix, and every `*_url` in a response is an absolute path with that prefix.\n\n**No authentication.** There are no accounts, sessions or cookies. `POST /login` exists\nonly for the client start-up sequence; the `security` token it returns is not required by\nany other endpoint. Per-client state (`favorite`, `progress`, hidden channels,\nsubscriptions) is always empty or fixed.\n\n**Rate limit.** 900 requests per minute per client IP address across all endpoints\n(`X-RateLimit-Limit` / `X-RateLimit-Remaining` on every response, `Retry-After` on `429`).\nOpening the dashboard costs one request for the page plus one per block, so clients behind\na shared address share the budget.\n\n**Errors** are plain JSON, `{\"message\": …}`, with the meaning in the HTTP status: `404`\nunknown or disabled, `403` not free or not available in the caller country, `422`\nvalidation, `429` rate limit. This is not the v4 `error` envelope, and the message text\nfollows the server locale.\n\n**Caching.** Pages, blocks, services, cards and stream targets are cached server-side for\nabout five minutes and refreshed as soon as the underlying entry is edited in the\ndashboard. Responses carry `Cache-Control: no-cache, private` and no `ETag`. Stream URLs\nare signed per request and must not be stored.\n\n**Geo.** A title carries the list of countries it is released in. A block drops the titles\nnot released in the caller country; the card or stream of such a title answers `403`. The\ncountry is derived from the client IP address.\n\n**CORS** is open (`Access-Control-Allow-Origin: *` unless narrowed by configuration) for\n`GET` and `POST`, with the rate-limit headers exposed to browser clients.\n"
+  description: "The public, anonymous API of the Kartina.TV free dashboard: the pages and blocks an editor\nassembles in the dashboard, the details cards of the titles they show, the streams of\nwhatever is marked free, and the radio stations and TV channels. Response shapes mirror\nthe middleware **API v4**, so a v4 client renders them with the same code. Paths differ\nonly by the `/free/v4` prefix, and every `*_url` in a response is an absolute path with\nthat prefix.\n\n**No authentication.** There are no accounts, sessions or cookies. `POST /login` exists\nonly for the client start-up sequence; the `security` token it returns is not required by\nany other endpoint. Per-client state (`favorite`, `progress`, hidden channels,\nsubscriptions) is always empty or fixed.\n\n**Rate limit.** 900 requests per minute per client IP address across all endpoints\n(`X-RateLimit-Limit` / `X-RateLimit-Remaining` on every response, `Retry-After` on `429`).\nOpening the dashboard costs one request for the page plus one per block, so clients behind\na shared address share the budget.\n\n**Errors** are plain JSON, `{\"message\": …}`, with the meaning in the HTTP status: `404`\nunknown or disabled, `403` not free or not available in the caller country, `422`\nvalidation, `429` rate limit. This is not the v4 `error` envelope, and the message text\nfollows the server locale.\n\n**Caching.** Pages, blocks, services, cards and stream targets are cached server-side for\nabout five minutes and refreshed as soon as the underlying entry is edited in the\ndashboard. TV guides come from the EPG service and are reread every 15 minutes. Responses\ncarry `Cache-Control: no-cache, private` and no `ETag`. Stream URLs are signed per request\nand must not be stored.\n\n**Geo.** A title carries the list of countries it is released in. A block drops the titles\nnot released in the caller country; the card or stream of such a title answers `403`. The\ncountry is derived from the client IP address.\n\n**CORS** is open (`Access-Control-Allow-Origin: *` unless narrowed by configuration) for\n`GET` and `POST`, with the rate-limit headers exposed to browser clients.\n"
   contact:
     name: Kartina.TV
     email: team@kartina.tv
@@ -20,11 +20,11 @@ security: []
 tags:
   -
     name: Session
-    description: 'The anonymous device sign-in and the fixed player settings.'
+    description: 'The anonymous device sign-in, the fixed player settings and the server time.'
     kind: nav
   -
     name: Catalog
-    description: 'The service list, VOD details with their free streams, and the radio stations.'
+    description: 'The service list, VOD details with their free streams, the radio and TV channel streams and the TV guides.'
     kind: nav
   -
     name: Interface
@@ -33,7 +33,7 @@ tags:
   -
     name: Blocks
     parent: Interface
-    description: 'Page blocks: title rails, image and promo blocks, and the radio channel group.'
+    description: 'Page blocks: title rails, image and promo blocks, and the radio and TV channel groups.'
   -
     name: Content
     parent: Catalog
@@ -45,11 +45,15 @@ tags:
   -
     name: Pages
     parent: Interface
-    description: 'Top-level screen layouts: the pages assembled in the dashboard and the configured radio page.'
+    description: 'Top-level screen layouts: the pages assembled in the dashboard and the fixed radio and TV pages.'
   -
     name: Radio
     parent: Catalog
-    description: 'Playback of the free radio stations.'
+    description: 'Playback of the free radio stations and TV channels.'
+  -
+    name: 'Server time'
+    parent: Session
+    description: 'The server clock, for a client that needs to correct its own time.'
   -
     name: Services
     parent: Catalog
@@ -58,6 +62,14 @@ tags:
     name: Settings
     parent: Session
     description: 'Player settings, fixed on the server and identical for every device.'
+  -
+    name: 'TV channels'
+    parent: Catalog
+    description: 'Every TV channel in one flat list, grouped by `group_id` on the client.'
+  -
+    name: 'TV guide'
+    parent: Catalog
+    description: 'Programme guides of the TV channels bound to an EPG channel in the dashboard.'
 paths:
   '/pages/{slug}/blocks/{id}':
     get:
@@ -124,7 +136,7 @@ paths:
     get:
       operationId: getRadioChannelGroupBlock
       summary: 'Retrieve the radio channel-group block.'
-      description: "The only block of the radio page: the configured stations as `radioCard`s, in configured\norder. Same shape as the middleware radio block minus the account parts: `favorite` is\nalways false, `access.hidden` is the configured value and there is no `favorite_url`.\n\nOnly stations marked free in the configuration are `playable` and carry `play_url` (`GET\n/channels/{channel}/play`); the rest are listed for display only. Logos are resized to\n200×200, backgrounds to 1280×720. Served from configuration, no database involved.\n"
+      description: "The only block of the radio page: the stations managed in the dashboard's Radio section,\nas `radioCard`s in the order set there. The group's id, title and `protected` flag come\nfrom configuration. Same shape as the middleware radio block minus the account parts:\n`favorite` is always false and there is no `favorite_url`; `capabilities` and `access`\nare the flags set in the dashboard.\n\nOnly stations marked free are `playable` and carry `play_url` (`GET\n/channels/{channel}/play`); the rest are listed for display only. Logos are resized to\n200×200, backgrounds to 1280×720. Unless the dashboard sets an image of its own, they are\n`/ui/radio/{id}/logo_1x1.png` and `/ui/radio/{id}/background_16x9.png` on the image CDN.\n\nCached for about five minutes and refreshed as soon as a station is saved in the\ndashboard.\n"
       tags:
         - Blocks
       responses:
@@ -148,6 +160,46 @@ paths:
               $ref: '#/components/headers/rateLimitLimit'
             X-RateLimit-Remaining:
               $ref: '#/components/headers/rateLimitRemaining'
+        '429':
+          $ref: '#/components/responses/tooManyRequests'
+  '/pages/tv/channel-groups/{id}':
+    get:
+      operationId: getTvChannelGroupBlock
+      summary: 'Retrieve a TV channel-group block.'
+      description: "Returns the channels of one TV channel group as `channelCard`s, in the order set in the\ndashboard (ids and `block_url`s from `GET /pages/tv`). Group `1` is the virtual free\ngroup: every free channel, ordered by the order of the groups and, within a group, by\nthe channel's position.\n\nEvery channel of the group is listed, the subscription ones included. Only free channels\nare `playable` and carry `play_url` (`GET /channels/{channel}/play`); a client shows the\nrest locked and leads to the subscription. This is a deliberate difference from v4,\nwhich leaves out the channels outside the client's packet. `favorite` is always false\nand there is no `favorite_url`; `capabilities` and `access` are the flags set in the\ndashboard.\n\nA channel bound to an EPG channel in the dashboard, free or not, carries `epg_url`\n(`GET /channels/{channel}/epg`) and `current_program`: the programme on air at the\nmoment of the request, picked per request rather than cached with the group. It is\n`null` during a gap in the guide and while the guide has not yet been received from the\nEPG service — the group never waits for that service, the guide is fetched after the\nresponse. A channel without an EPG channel carries neither key.\n\nLogos are resized to 200×200, backgrounds to 400×225. Unless the dashboard sets an image\nof its own, they are `/assets/img/ui/channel-{id}.png` and `/assets/img/ui/epg-{id}.png`\non the image CDN, with the channel id zero-padded to five digits (`channel-00815.png`).\n\nA group that exists but has no channels answers with `count: 0` and empty `items` (the\npage does not list it). Cached for about five minutes and refreshed as soon as a channel\nor a group is saved in the dashboard.\n"
+      tags:
+        - Blocks
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'Channel-group identifier; `1` is the free group'
+          schema:
+            type: integer
+            minimum: 1
+          example: 2
+      responses:
+        '200':
+          description: 'Successful response'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/channelGroupBlock'
+              examples:
+                group:
+                  summary: 'group with a free and a subscription channel'
+                  value: { id: '2', title: Общие, type: channel_group, count: 2, protected: false, items: [{ id: '815', kind: channel, title: 'Kartina TV', images: { logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200', background: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-00815.png?action=resize&width=400&height=225' }, playable: true, favorite: false, capabilities: { archive: false, timeshift: false }, access: { protected: false, hidden: false }, current_program: { starts_at: 1791741600, ends_at: 1791751500, title: Титаны, subtitle: '5-я серия', category: ТВ-шоу, genres: [Шоу], age_rating: 16, image: 'https://imgcdnv2.kartina.stream/mw-epg-prod/epgservice/d2d26a2a-cd73-5e9b-8397-18c9bf35c796/9999405.jpeg?action=resize&width=400&height=225' }, play_url: /free/v4/channels/815/play, epg_url: /free/v4/channels/815/epg }, { id: '105', kind: channel, title: 'Первый канал HD', images: { logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00105.png?action=resize&width=200&height=200', background: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-00105.png?action=resize&width=400&height=225' }, playable: false, favorite: false, capabilities: { archive: true, timeshift: false }, access: { protected: false, hidden: false } }] }
+                empty:
+                  summary: 'existing group without channels'
+                  value: { id: '7', title: Детские, type: channel_group, count: 0, protected: false, items: [] }
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
+        '404':
+          $ref: '#/components/responses/notFound'
         '429':
           $ref: '#/components/responses/tooManyRequests'
   '/content/{service}/{id}':
@@ -298,7 +350,7 @@ paths:
     get:
       operationId: getPage
       summary: 'Retrieve a page layout.'
-      description: "Returns the layout of a page assembled in the dashboard: an ordered list of block\nsummaries in `items`, each with a ready-made `block_url` to `GET\n/pages/{slug}/blocks/{id}`. Block items are not included, fetch each block separately.\nPages are addressed by slug only (derived from the page name in the dashboard); the page\nid does not resolve.\n\n`dashboard` and `details` exist in every installation. The `radio` slug is reserved and\nserved from configuration by `GET /pages/radio`; the dashboard refuses to create a page\nthat would slugify to it.\n\nThe layout carries no device targeting (every block is listed for every client) and no\n`count` per block: the caller's country is not applied here, so the item count is only\nknown once the block is fetched.\n\nBlock types are the dashboard's, with two renamed to their v4 names: `list_horizontal`\nis listed as `small_list` and `numeric` as `counter`. The block endpoint itself uses the\ndashboard names.\n\nCached for about five minutes and refreshed on any edit of the page or of a block it\nlists. An unknown slug is cached as a miss the same way; a page created afterwards shows\nup at once.\n"
+      description: "Returns the layout of a page assembled in the dashboard: an ordered list of block\nsummaries in `items`, each with a ready-made `block_url` to `GET\n/pages/{slug}/blocks/{id}`. Block items are not included, fetch each block separately.\nPages are addressed by slug only (derived from the page name in the dashboard); the page\nid does not resolve.\n\n`dashboard` and `details` exist in every installation. The `radio` and `tv` slugs are\nreserved and served by `GET /pages/radio` and `GET /pages/tv`; the dashboard refuses to\ncreate a page that would slugify to either.\n\nThe layout carries no device targeting (every block is listed for every client) and no\n`count` per block: the caller's country is not applied here, so the item count is only\nknown once the block is fetched.\n\nBlock types are the dashboard's, with two renamed to their v4 names: `list_horizontal`\nis listed as `small_list` and `numeric` as `counter`. The block endpoint itself uses the\ndashboard names.\n\nCached for about five minutes and refreshed on any edit of the page or of a block it\nlists. An unknown slug is cached as a miss the same way; a page created afterwards shows\nup at once.\n"
       tags:
         - Pages
       parameters:
@@ -349,7 +401,7 @@ paths:
     get:
       operationId: getRadioPage
       summary: 'Retrieve the radio page layout.'
-      description: "The radio page is not editable in the dashboard: its id, title and single\n`channel_group` block come from configuration. `block_url` points at `GET\n/pages/radio/channel-group`, `count` is the number of configured stations (nothing is\nfiltered per client) and `protected` mirrors the configured flag. Served from\nconfiguration, no database involved.\n"
+      description: "The radio page is not assembled in the dashboard: its id, its title and its single\n`channel_group` block (id, title, `protected`) come from configuration, while the\nstations of that group are managed in the dashboard's Radio section. `block_url` points\nat `GET /pages/radio/channel-group`, `count` is the number of stations (nothing is\nfiltered per client) and `protected` mirrors the configured flag.\n\nCached for about five minutes and refreshed as soon as a station is saved in the\ndashboard.\n"
       tags:
         - Pages
       responses:
@@ -372,11 +424,40 @@ paths:
               $ref: '#/components/headers/rateLimitRemaining'
         '429':
           $ref: '#/components/responses/tooManyRequests'
+  /pages/tv:
+    get:
+      operationId: getTvPage
+      summary: 'Retrieve the TV page layout.'
+      description: "The TV page is not assembled in the dashboard: its id and title come from configuration,\nwhile the channel groups and their channels are managed in the dashboard. Returns a\n`channel_group` block per group (`block_url` → `GET /pages/tv/channel-groups/{id}`).\n\nThe first block is always the virtual free group (id `1`): every free TV channel,\nwhatever group it belongs to. The dashboard's groups follow in the order set there. A\ngroup without channels is left out, the free group too when no channel is free.\n\n`count` is the number of channels in the group, the subscription ones included (nothing\nis filtered per client); `protected` is true when any channel of the group has\n`access.protected`. Unlike v4, a group is listed whether or not the client can watch its\nchannels.\n\nCached for about five minutes and refreshed as soon as a channel or a group is saved in\nthe dashboard.\n"
+      tags:
+        - Pages
+      responses:
+        '200':
+          description: 'Successful response'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/page'
+              example:
+                id: 4bff3acf-0164-4434-b5b7-f382ba7c0b29
+                slug: tv
+                title: ТВ
+                items:
+                  - { id: '1', title: Бесплатные, type: channel_group, block_url: /free/v4/pages/tv/channel-groups/1, count: 12, protected: false }
+                  - { id: '2', title: Общие, type: channel_group, block_url: /free/v4/pages/tv/channel-groups/2, count: 5, protected: false }
+                  - { id: '5', title: Кино, type: channel_group, block_url: /free/v4/pages/tv/channel-groups/5, count: 18, protected: true }
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
+        '429':
+          $ref: '#/components/responses/tooManyRequests'
   '/channels/{channel}/play':
     get:
       operationId: playRadioChannel
-      summary: 'Get a playable stream for a radio station.'
-      description: "Returns the stream URL of a station marked free in the radio configuration. This is the\ntarget of `play_url` on the station card in `GET /pages/radio/channel-group`. The stream\nis `/hls/{id}/index.m3u8` on our CDN, signed for the caller's IP like a free episode. A\nstation that is listed but not free, or unknown, answers `404`.\n"
+      summary: 'Get a playable stream for a radio station or a TV channel.'
+      description: "Returns the stream URL of a channel that is free in either catalog: a radio station or a\nTV channel marked free in the dashboard. This is the target of `play_url` on the cards of\n`GET /pages/radio/channel-group` and `GET /pages/tv/channel-groups/{id}`. The stream is\n`/hls/{id}/index.m3u8` on our CDN, signed for the caller's IP like a free episode. A\nchannel that is listed but not free (a TV channel by subscription included), or unknown,\nanswers `404`.\n"
       tags:
         - Radio
       parameters:
@@ -384,7 +465,7 @@ paths:
           name: channel
           in: path
           required: true
-          description: 'Channel identifier, as carried by the station card'
+          description: 'Channel identifier, as carried by the station or channel card'
           schema:
             type: string
           example: '1055'
@@ -395,8 +476,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/channelStream'
-              example:
-                url: 'https://cdn.streamktv.com/hls/1055/index.m3u8?ticket=niTDfeaayKbGfaxBnJiknCOwEtMkkEu7XX06GGxyD43G82z%2FKeI8DDn%2BFA7TISMs'
+              examples:
+                radio:
+                  summary: 'free radio station'
+                  value: { url: 'https://cdn.streamktv.com/hls/1055/index.m3u8?ticket=niTDfeaayKbGfaxBnJiknCOwEtMkkEu7XX06GGxyD43G82z%2FKeI8DDn%2BFA7TISMs' }
+                tv:
+                  summary: 'free TV channel'
+                  value: { url: 'https://cdn.streamktv.com/hls/815/index.m3u8?ticket=KKCRzM1UyR2n6MqLtOCQAr3n0%2FNMKrttq0g8h%2F4onmzdwlP%2FgmV%2F5fdQ' }
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/rateLimitLimit'
@@ -404,6 +490,29 @@ paths:
               $ref: '#/components/headers/rateLimitRemaining'
         '404':
           $ref: '#/components/responses/notFound'
+        '429':
+          $ref: '#/components/responses/tooManyRequests'
+  /servertime:
+    get:
+      operationId: getServertime
+      summary: 'Retrieve the server time.'
+      description: "The counterpart of the middleware `GET /servertime`: the current server time as a Unix\ntimestamp in seconds. Read on every request, with no database and no response cache. v4\nalso sends the time in an `X-Api-Servertime` header on every response; the free API\ndoes not, this endpoint is the only source.\n"
+      tags:
+        - 'Server time'
+      responses:
+        '200':
+          description: 'Server time'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/servertime'
+              example:
+                servertime: 1795517187
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
         '429':
           $ref: '#/components/responses/tooManyRequests'
   /services:
@@ -478,6 +587,110 @@ paths:
                   enabled: 0
                   delay: 60
                   length: 1209480
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
+        '429':
+          $ref: '#/components/responses/tooManyRequests'
+  /channels:
+    get:
+      operationId: getTvChannels
+      summary: 'Retrieve every TV channel.'
+      description: "Every TV channel in TV-page order: by the order of the groups, then by the channel's\nposition within its group. Each channel is listed once, with its own group in `group_id`\n(the block ids of `GET /pages/tv`). The virtual free group `1` is never a `group_id`: its\nchannels are listed under the groups they belong to, and a client that groups by\n`group_id` gathers the free group from the `playable` channels. No radio stations.\n\nAn item is the `channelCard` of `GET /pages/tv/channel-groups/{id}` with `group_id` and\nwithout `current_program`, as in v4 `GET /channels`: the list neither waits for nor calls\nthe EPG service, the programme guide is behind `epg_url`. Subscription channels are\nlisted like the free ones but are not `playable` and carry no `play_url`; v4 leaves out\nthe channels outside the client's packet instead. There is no `favorite_url` and no\n`show` or `protect` parameter: a channel hidden in the dashboard is listed with\n`access.hidden: true`. `kind` is always `channel`.\n\nCached for about five minutes and refreshed as soon as a channel or a group is saved in\nthe dashboard.\n"
+      tags:
+        - 'TV channels'
+      responses:
+        '200':
+          description: 'Successful response'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/channelsList'
+              example:
+                count: 2
+                items:
+                  - { id: '815', group_id: '2', kind: channel, title: 'Kartina TV', images: { logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200', background: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-00815.png?action=resize&width=400&height=225' }, playable: true, favorite: false, capabilities: { archive: true, timeshift: false }, access: { protected: false, hidden: false }, play_url: /free/v4/channels/815/play, epg_url: /free/v4/channels/815/epg }
+                  - { id: '1057', group_id: '9', kind: channel, title: 'Private TV', images: { logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-01057.png?action=resize&width=200&height=200', background: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-01057.png?action=resize&width=400&height=225' }, playable: false, favorite: false, capabilities: { archive: true, timeshift: false }, access: { protected: true, hidden: false } }
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
+        '429':
+          $ref: '#/components/responses/tooManyRequests'
+  '/channels/{channel}/epg':
+    get:
+      operationId: getTvChannelGuide
+      summary: "Retrieve a TV channel's programme guide."
+      description: "Returns the programme guide of a TV channel: target of `epg_url` on the cards of\n`GET /pages/tv/channel-groups/{id}`. Only a TV channel bound to an EPG channel in the\ndashboard has a guide; any other channel id, a radio station's included, answers `404`.\nA channel by subscription has a guide like a free one.\n\nThe window works as in v4: programmes that start within `[from, to]`, clamped to\n`[now − 14 days, now + 8 days)`; by default from two weeks back to three days ahead.\nThere is no `timeshift` parameter: times are the real broadcast times.\n\nPast programmes do not play in the free API (no archive, no teleteka), so every\nprogramme has `playable: false` and no `play_url`; this is where it differs from the v4\n`epgProgramme`. A programme without artwork of its own shows the channel background.\n\nThe guide comes from the EPG service and is reread every 15 minutes, so a correction\nthere shows up here within that time. While the EPG service is down the last guide\nreceived is served; a channel whose guide was never received answers `count: 0`.\n"
+      tags:
+        - 'TV guide'
+      parameters:
+        -
+          name: channel
+          in: path
+          required: true
+          description: 'Channel identifier, as carried by the channel card'
+          schema:
+            type: string
+          example: '815'
+        -
+          name: from
+          in: query
+          required: false
+          description: 'Window start (Unix time); defaults to `now − 14 days`, as does a value outside the window'
+          schema:
+            type: integer
+          example: 1791763200
+        -
+          name: to
+          in: query
+          required: false
+          description: 'Window end (Unix time); defaults to `now + 3 days`, a value outside the window becomes `now + 8 days`'
+          schema:
+            type: integer
+          example: 1791849599
+        -
+          name: title_id
+          in: query
+          required: false
+          description: 'Return only the airings of this title'
+          schema:
+            type: integer
+          example: 2939149
+      responses:
+        '200':
+          description: 'Successful response'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/channelGuide'
+              examples:
+                guide:
+                  summary: 'free channel with a guide'
+                  value: { channel: { id: '815', kind: channel, title: 'Kartina TV', logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200', playable: true, favorite: false, capabilities: { archive: false, timeshift: false }, access: { protected: false, hidden: false }, epg_url: /free/v4/channels/815/epg, play_url: /free/v4/channels/815/play }, count: 1, items: [{ starts_at: 1791741600, ends_at: 1791751500, title: Титаны, title_id: 2939149, subtitle: '5-я серия', description: 'Реалити-шоу, в котором лучшие спортсмены будут сражаться с искусственным интеллектом', category: ТВ-шоу, genres: [Шоу, Спорт], season: 5, episode: 5, part: null, countries: [Россия], year: 2024-2026, age_rating: 16, ratings: { kinopoisk: 8.8, imdb: 7.7 }, image: 'https://imgcdnv2.kartina.stream/mw-epg-prod/epgservice/d2d26a2a-cd73-5e9b-8397-18c9bf35c796/9999405.jpeg?action=resize&width=400&height=225', playable: false }] }
+                unavailable:
+                  summary: 'guide never received from the EPG service'
+                  value: { channel: { id: '105', kind: channel, title: 'Первый канал HD', logo: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00105.png?action=resize&width=200&height=200', playable: false, favorite: false, capabilities: { archive: true, timeshift: false }, access: { protected: false, hidden: false }, epg_url: /free/v4/channels/105/epg }, count: 0, items: [] }
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/rateLimitLimit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/rateLimitRemaining'
+        '404':
+          $ref: '#/components/responses/notFound'
+        '422':
+          description: '`from`, `to` or `title_id` is not an integer (HTTP 422)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/validationError'
+              example:
+                message: 'The from field must be an integer.'
+                errors:
+                  from: ['The from field must be an integer.']
           headers:
             X-RateLimit-Limit:
               $ref: '#/components/headers/rateLimitLimit'
@@ -825,8 +1038,46 @@ components:
           items:
             $ref: '#/components/schemas/radioCard'
     radioCard:
+      description: 'A radio station as a block item, the v4 `radioCard` without per-client state. The same card as `channelCard`.'
+      $ref: '#/components/schemas/channelCard'
+    channelGroupBlock:
       type: object
-      description: "A radio station as a block item, the v4 `radioCard` without per-client state. Only a\nstation marked free carries `play_url`.\n"
+      description: 'A TV channel-group block with its channels.'
+      required:
+        - id
+        - title
+        - type
+        - count
+        - protected
+        - items
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: 'Channel-group identifier, an integer as a string; `1` is the virtual free group'
+          example: '2'
+        title:
+          type: string
+          description: 'Channel-group display title'
+          example: Общие
+        type:
+          type: string
+          const: channel_group
+        count:
+          type: integer
+          description: 'Number of channels in the group, the subscription ones included'
+          example: 5
+        protected:
+          type: boolean
+          description: 'Whether any channel in `items` has `access.protected`'
+          example: false
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/channelCard'
+    channelCard:
+      type: object
+      description: "A TV channel or a radio station as a block item. TV channel groups list `channelCard`s\nand the radio group lists `radioCard`s, but the two are the same card: the v4\n`channelCard` without per-client state. Every channel of a group is listed; only a free\none is `playable` and carries `play_url`. Only a TV channel bound to an EPG channel\ncarries `current_program` and `epg_url`; a radio station never does.\n"
       required:
         - id
         - kind
@@ -841,18 +1092,18 @@ components:
         id:
           type: string
           description: 'Channel identifier, shared with the middleware v4 channel ids'
-          example: '1055'
+          example: '815'
         kind:
           type: string
-          description: '`radio` unless the configuration marks the station as a `channel`'
+          description: '`channel` for a TV channel; a radio station is `radio` unless the dashboard marks it as a `channel`'
           enum:
-            - radio
             - channel
+            - radio
           example: channel
         title:
           type: string
-          description: 'Station name'
-          example: 'Radio Kartina'
+          description: 'Channel or station name'
+          example: 'Kartina TV'
         images:
           type: object
           required:
@@ -865,18 +1116,18 @@ components:
                 - string
                 - 'null'
               format: uri
-              description: 'Station logo, 1:1, 200×200'
-              example: 'https://imgcdnv2.kartina.stream/ui/radio/1055/logo_1x1.png?action=resize&width=200&height=200'
+              description: 'Logo, 1:1, 200×200'
+              example: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200'
             background:
               type:
                 - string
                 - 'null'
               format: uri
-              description: 'Station background, 16x9, 1280×720'
-              example: 'https://imgcdnv2.kartina.stream/ui/radio/1055/background_16x9.png?action=resize&width=1280&height=720'
+              description: 'Background, 16x9: 400×225 for a TV channel, 1280×720 for a radio station'
+              example: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-00815.png?action=resize&width=400&height=225'
         playable:
           type: boolean
-          description: 'Whether the station is free; exactly the stations with a `play_url`'
+          description: 'Whether the channel is free; exactly the cards with a `play_url`'
         favorite:
           type: boolean
           description: 'Always false: no favorites without an account'
@@ -889,10 +1140,10 @@ components:
           properties:
             archive:
               type: boolean
-              description: 'Configured flag; currently false for every station'
+              description: 'Archive flag as set in the dashboard; informational, the free API plays the live stream only'
             timeshift:
               type: boolean
-              description: 'Configured flag; currently false for every station'
+              description: 'Timeshift flag as set in the dashboard'
         access:
           type: object
           required:
@@ -902,15 +1153,83 @@ components:
           properties:
             protected:
               type: boolean
-              description: 'Configured flag; currently false for every station'
+              description: 'Protect flag as set in the dashboard'
             hidden:
               type: boolean
-              description: 'Configured flag; currently false for every station'
+              description: 'Hidden flag as set in the dashboard'
+        current_program:
+          description: 'The programme on air now; `null` during a gap in the guide or before the guide is received. Present only with `epg_url`.'
+          oneOf:
+            -
+              $ref: '#/components/schemas/currentProgram'
+            -
+              type: 'null'
         play_url:
           type: string
           format: uri-reference
-          description: 'Playback endpoint for the station (`GET`); present only when `playable`'
-          example: /free/v4/channels/1055/play
+          description: 'Live playback endpoint for the channel (`GET`); present only when `playable`'
+          example: /free/v4/channels/815/play
+        epg_url:
+          type: string
+          format: uri-reference
+          description: 'Programme guide of the channel (`GET`); present only for a TV channel bound to an EPG channel'
+          example: /free/v4/channels/815/epg
+    currentProgram:
+      type: object
+      description: 'The programme on air now, the v4 `currentProgram` (real broadcast time, no timeshift).'
+      required:
+        - starts_at
+        - ends_at
+        - title
+        - subtitle
+        - category
+        - genres
+        - age_rating
+        - image
+      additionalProperties: false
+      properties:
+        starts_at:
+          type: integer
+          description: 'Programme start (Unix time)'
+          example: 1791741600
+        ends_at:
+          type: integer
+          description: 'Programme end (Unix time)'
+          example: 1791751500
+        title:
+          type: string
+          example: Титаны
+        subtitle:
+          type:
+            - string
+            - 'null'
+          example: '5-я серия'
+        category:
+          type:
+            - string
+            - 'null'
+          example: ТВ-шоу
+        genres:
+          type: array
+          description: 'At most one (the primary) genre'
+          maxItems: 1
+          items:
+            type: string
+          example:
+            - Шоу
+        age_rating:
+          type:
+            - integer
+            - 'null'
+          description: 'Minimum viewer age'
+          example: 16
+        image:
+          type:
+            - string
+            - 'null'
+          format: uri
+          description: 'Programme artwork, 16:9, 400×225; the channel background when the programme has none'
+          example: 'https://imgcdnv2.kartina.stream/mw-epg-prod/epgservice/d2d26a2a-cd73-5e9b-8397-18c9bf35c796/9999405.jpeg?action=resize&width=400&height=225'
     contentDetails:
       type: object
       description: 'Full card of a movie or series: the v4 `contentDetails` filled for an anonymous client.'
@@ -1326,7 +1645,7 @@ components:
       properties:
         id:
           type: string
-          description: 'Block identifier: a UUID on dashboard pages, the configured group id on the radio page'
+          description: "Block identifier: a UUID on dashboard pages, the configured group id on the radio\npage, the channel-group id (an integer as a string, `1` for the free group) on the TV\npage\n"
           example: d689d5b8-81a5-4231-9975-c6dc1e140b9c
         title:
           type: string
@@ -1334,7 +1653,7 @@ components:
           example: 'Выбор редакции Kartina.TV'
         type:
           type: string
-          description: "Block type. `channel_group` appears only on the radio page. `small_list` and\n`counter` are the v4 names of the dashboard's `list_horizontal` and `numeric`\nblocks; the block endpoint answers with the dashboard names.\n"
+          description: "Block type. `channel_group` appears only on the radio and TV pages. `small_list` and\n`counter` are the v4 names of the dashboard's `list_horizontal` and `numeric`\nblocks; the block endpoint answers with the dashboard names.\n"
           enum:
             - slider
             - list
@@ -1352,15 +1671,15 @@ components:
           example: /free/v4/pages/dashboard/blocks/d689d5b8-81a5-4231-9975-c6dc1e140b9c
         count:
           type: integer
-          description: 'Number of stations in the block (radio page only)'
+          description: 'Number of channels in the group, the ones that are not free included (radio and TV pages only)'
           example: 13
         protected:
           type: boolean
-          description: 'Whether the group is behind a protect code (radio page only; configured, currently false)'
+          description: "Whether the group is behind a protect code (radio and TV pages only): the configured\nflag on the radio page, true when any channel of the group has `access.protected` on\nthe TV page\n"
           example: false
     channelStream:
       type: object
-      description: 'A playable radio stream: the URL alone, like the v4 channel stream.'
+      description: 'A playable stream of a radio station or a TV channel: the URL alone, like the v4 channel stream.'
       required:
         - url
       additionalProperties: false
@@ -1370,6 +1689,16 @@ components:
           format: uri
           description: 'Playable HLS URL on our CDN, with an IP-bound ticket'
           example: 'https://cdn.streamktv.com/hls/1055/index.m3u8?ticket=niTDfeaayKbGfaxBnJiknCOwEtMkkEu7XX06GGxyD43G82z%2FKeI8DDn%2BFA7TISMs'
+    servertime:
+      type: object
+      required:
+        - servertime
+      additionalProperties: false
+      properties:
+        servertime:
+          type: integer
+          description: 'Server time, Unix timestamp in seconds'
+          example: 1795517187
     service:
       type: object
       required:
@@ -1558,9 +1887,333 @@ components:
               label:
                 type: string
                 example: 'HLS / HEVC'
+    channelsList:
+      type: object
+      description: 'Every TV channel in TV-page order.'
+      required:
+        - count
+        - items
+      additionalProperties: false
+      properties:
+        count:
+          type: integer
+          description: 'Number of channels'
+          example: 2
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/tvChannel'
+    tvChannel:
+      type: object
+      description: 'A TV channel of the flat list: the group `channelCard` with `group_id`, without `current_program`.'
+      required:
+        - id
+        - group_id
+        - kind
+        - title
+        - images
+        - playable
+        - favorite
+        - capabilities
+        - access
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: 'Channel identifier, shared with the middleware v4 channel ids'
+          example: '815'
+        group_id:
+          type: string
+          description: 'The channel group the channel belongs to; never `1`, the virtual free group'
+          example: '2'
+        kind:
+          type: string
+          const: channel
+        title:
+          type: string
+          example: 'Kartina TV'
+        images:
+          type: object
+          required:
+            - logo
+            - background
+          additionalProperties: false
+          properties:
+            logo:
+              type:
+                - string
+                - 'null'
+              format: uri
+              description: 'Logo, 1:1, 200×200'
+              example: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200'
+            background:
+              type:
+                - string
+                - 'null'
+              format: uri
+              description: 'Background, 16x9, 400×225'
+              example: 'https://imgcdnv2.kartina.stream/assets/img/ui/epg-00815.png?action=resize&width=400&height=225'
+        playable:
+          type: boolean
+          description: 'Whether the channel is free; exactly the channels with a `play_url`'
+        favorite:
+          type: boolean
+          description: 'Always false: no favorites without an account'
+        capabilities:
+          type: object
+          required:
+            - archive
+            - timeshift
+          additionalProperties: false
+          properties:
+            archive:
+              type: boolean
+              description: 'Archive flag as set in the dashboard; informational, the free API plays the live stream only'
+            timeshift:
+              type: boolean
+              description: 'Timeshift flag as set in the dashboard'
+        access:
+          type: object
+          required:
+            - protected
+            - hidden
+          additionalProperties: false
+          properties:
+            protected:
+              type: boolean
+              description: 'Protect flag as set in the dashboard'
+            hidden:
+              type: boolean
+              description: 'Hidden flag as set in the dashboard'
+        play_url:
+          type: string
+          format: uri-reference
+          description: 'Live playback endpoint for the channel (`GET`); present only when `playable`'
+          example: /free/v4/channels/815/play
+        epg_url:
+          type: string
+          format: uri-reference
+          description: 'Programme guide of the channel (`GET`); present only for a channel bound to an EPG channel'
+          example: /free/v4/channels/815/epg
+    channelGuide:
+      type: object
+      description: "A TV channel's programme guide."
+      required:
+        - channel
+        - count
+        - items
+      additionalProperties: false
+      properties:
+        channel:
+          $ref: '#/components/schemas/guideChannel'
+        count:
+          type: integer
+          description: 'Number of programmes in the window'
+          example: 1
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/guideProgramme'
+    guideChannel:
+      type: object
+      description: "The channel the guide belongs to, shaped like the v4 guide's channel without per-client links."
+      required:
+        - id
+        - kind
+        - title
+        - logo
+        - playable
+        - favorite
+        - capabilities
+        - access
+        - epg_url
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          example: '815'
+        kind:
+          type: string
+          const: channel
+        title:
+          type: string
+          example: 'Kartina TV'
+        logo:
+          type:
+            - string
+            - 'null'
+          format: uri
+          description: 'Logo, 1:1, 200×200'
+          example: 'https://imgcdnv2.kartina.stream/assets/img/ui/channel-00815.png?action=resize&width=200&height=200'
+        playable:
+          type: boolean
+          description: 'Whether the channel is free; exactly the channels with a `play_url`'
+        favorite:
+          type: boolean
+          description: 'Always false: no favorites without an account'
+        capabilities:
+          type: object
+          required:
+            - archive
+            - timeshift
+          additionalProperties: false
+          properties:
+            archive:
+              type: boolean
+              description: 'Archive flag as set in the dashboard; informational, past programmes do not play'
+            timeshift:
+              type: boolean
+              description: 'Timeshift flag as set in the dashboard; it does not shift the guide'
+        access:
+          type: object
+          required:
+            - protected
+            - hidden
+          additionalProperties: false
+          properties:
+            protected:
+              type: boolean
+              description: 'Protect flag as set in the dashboard'
+            hidden:
+              type: boolean
+              description: 'Hidden flag as set in the dashboard'
+        epg_url:
+          type: string
+          format: uri-reference
+          description: 'This endpoint; kept for the card shape'
+          example: /free/v4/channels/815/epg
+        play_url:
+          type: string
+          format: uri-reference
+          description: 'Live playback endpoint for the channel (`GET`); present only when `playable`'
+          example: /free/v4/channels/815/play
+    guideProgramme:
+      type: object
+      description: 'A programme-guide entry, the v4 `epgProgramme` without `teleteka` and `play_url`.'
+      required:
+        - starts_at
+        - ends_at
+        - title
+        - title_id
+        - subtitle
+        - description
+        - category
+        - genres
+        - season
+        - episode
+        - part
+        - countries
+        - year
+        - age_rating
+        - ratings
+        - image
+        - playable
+      additionalProperties: false
+      properties:
+        starts_at:
+          type: integer
+          description: 'Programme start (Unix time, real broadcast time)'
+          example: 1791741600
+        ends_at:
+          type: integer
+          description: 'Programme end (Unix time, real broadcast time)'
+          example: 1791751500
+        title:
+          type: string
+          example: Титаны
+        title_id:
+          type:
+            - integer
+            - 'null'
+          description: 'Title identifier shared by all airings of the title; usable as the `title_id` query parameter'
+          example: 2939149
+        subtitle:
+          type:
+            - string
+            - 'null'
+          description: 'Programme subtitle (e.g. the episode name)'
+          example: '5-я серия'
+        description:
+          type:
+            - string
+            - 'null'
+          example: 'Реалити-шоу, в котором лучшие спортсмены будут сражаться с искусственным интеллектом'
+        category:
+          type:
+            - string
+            - 'null'
+          example: ТВ-шоу
+        genres:
+          type: array
+          items:
+            type: string
+          example:
+            - Шоу
+            - Спорт
+        season:
+          type:
+            - integer
+            - 'null'
+          example: 5
+        episode:
+          type:
+            - integer
+            - 'null'
+          example: 5
+        part:
+          type:
+            - integer
+            - 'null'
+          example: null
+        countries:
+          type: array
+          items:
+            type: string
+          example:
+            - Россия
+        year:
+          type:
+            - string
+            - 'null'
+          description: 'Production year(s) as given by the EPG, e.g. `2024` or `2024-2026`'
+          example: 2024-2026
+        age_rating:
+          type:
+            - integer
+            - 'null'
+          description: 'Minimum viewer age'
+          example: 16
+        ratings:
+          type: object
+          required:
+            - kinopoisk
+            - imdb
+          additionalProperties: false
+          properties:
+            kinopoisk:
+              type:
+                - number
+                - 'null'
+              example: 8.8
+            imdb:
+              type:
+                - number
+                - 'null'
+              example: 7.7
+        image:
+          type:
+            - string
+            - 'null'
+          format: uri
+          description: 'Programme artwork, 16:9, 400×225; the channel background when the programme has none'
+          example: 'https://imgcdnv2.kartina.stream/mw-epg-prod/epgservice/d2d26a2a-cd73-5e9b-8397-18c9bf35c796/9999405.jpeg?action=resize&width=400&height=225'
+        playable:
+          type: boolean
+          const: false
+          description: 'Always false: the free API plays no past programmes'
   responses:
     notFound:
-      description: "No such resource (HTTP 404). Also the answer for an entry that exists but is switched\noff (a title the dashboard disabled, a station not marked free); the public API does not\ntell the two apart.\n"
+      description: "No such resource (HTTP 404). Also the answer for an entry that exists but is switched\noff (a title the dashboard disabled, a channel not marked free); the public API does not\ntell the two apart.\n"
       content:
         application/json:
           schema:
