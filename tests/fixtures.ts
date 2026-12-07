@@ -10,6 +10,9 @@ import type {
   RadioGroupBlock,
   Service,
   Settings,
+  TvChannel,
+  TvChannelGroupBlock,
+  TvChannelsList,
 } from '../src/api/types';
 
 interface DiscoveredContent {
@@ -87,6 +90,16 @@ interface WorkerFixtures {
   sampleContentDetails: Cached<ContentDetails> | null;
   /** A station with a play_url from `radioGroupBlock`, or null if none is free right now. */
   freeRadioChannel: RadioCard | null;
+  /** GET /pages/tv, fetched once per worker. */
+  tvPage: Cached<FreeApiPage>;
+  /** Every group `tvPage` lists (GET /pages/tv/channel-groups/{id}), in the page's order. */
+  tvGroups: Cached<TvChannelGroupBlock>[];
+  /** GET /channels, fetched once per worker. */
+  tvChannels: Cached<TvChannelsList>;
+  /** A free TV channel with a guide from `tvChannels`, or null if none right now. */
+  freeTvChannel: TvChannel | null;
+  /** A subscription TV channel with a guide from `tvChannels`, or null if every channel is free. */
+  paidTvChannel: TvChannel | null;
 }
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
@@ -221,6 +234,58 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   freeRadioChannel: [
     async ({ radioGroupBlock }, use) => {
       await use(radioGroupBlock.body.items.find((item) => item.playable && item.play_url) ?? null);
+    },
+    { scope: 'worker' },
+  ],
+
+  tvPage: [
+    async ({ workerApi }, use) => {
+      const res = await workerApi.getTvPage();
+      if (!res.ok()) {
+        throw new Error(`Fixture setup failed: GET /pages/tv returned ${res.status()}`);
+      }
+      await use({ res, body: await res.json() });
+    },
+    { scope: 'worker' },
+  ],
+
+  tvGroups: [
+    async ({ workerApi, tvPage }, use) => {
+      const groups = await Promise.all(
+        tvPage.body.items.map(async (summary): Promise<Cached<TvChannelGroupBlock>> => {
+          const res = await workerApi.getTvChannelGroupBlock(summary.id);
+          if (!res.ok()) {
+            throw new Error(`Fixture setup failed: GET /pages/tv/channel-groups/${summary.id} returned ${res.status()}`);
+          }
+          return { res, body: await res.json() };
+        }),
+      );
+      await use(groups);
+    },
+    { scope: 'worker' },
+  ],
+
+  tvChannels: [
+    async ({ workerApi }, use) => {
+      const res = await workerApi.getTvChannels();
+      if (!res.ok()) {
+        throw new Error(`Fixture setup failed: GET /channels returned ${res.status()}`);
+      }
+      await use({ res, body: await res.json() });
+    },
+    { scope: 'worker' },
+  ],
+
+  freeTvChannel: [
+    async ({ tvChannels }, use) => {
+      await use(tvChannels.body.items.find((channel) => channel.playable && channel.epg_url) ?? null);
+    },
+    { scope: 'worker' },
+  ],
+
+  paidTvChannel: [
+    async ({ tvChannels }, use) => {
+      await use(tvChannels.body.items.find((channel) => !channel.playable && channel.epg_url) ?? null);
     },
     { scope: 'worker' },
   ],

@@ -61,7 +61,37 @@ export class FreeApiClient {
     return this.request.get(`content/${encodeURIComponent(service)}/free/${encodeURIComponent(id)}/play`);
   }
 
-  playRadioChannel(channel: string): Promise<APIResponse> {
+  /** The target of `play_url` on radio and TV cards (operation `playRadioChannel`). */
+  playChannel(channel: string): Promise<APIResponse> {
     return this.request.get(`channels/${encodeURIComponent(channel)}/play`);
+  }
+
+  playRadioChannel(channel: string): Promise<APIResponse> {
+    return this.playChannel(channel);
+  }
+
+  getTvPage(): Promise<APIResponse> {
+    return this.request.get('pages/tv');
+  }
+
+  getTvChannelGroupBlock(id: number | string): Promise<APIResponse> {
+    return this.request.get(`pages/tv/channel-groups/${encodeURIComponent(String(id))}`);
+  }
+
+  getTvChannels(): Promise<APIResponse> {
+    return this.request.get('channels');
+  }
+
+  /** `query` values go as given, so a test can send one that is not an integer. */
+  getTvChannelGuide(
+    channel: string,
+    query: { from?: number | string; to?: number | string; title_id?: number | string } = {},
+  ): Promise<APIResponse> {
+    const params = Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)]));
+    return this.request.get(`channels/${encodeURIComponent(channel)}/epg`, { params });
+  }
+
+  getServertime(): Promise<APIResponse> {
+    return this.request.get('servertime');
   }
 }

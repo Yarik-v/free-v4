@@ -106,6 +106,79 @@ export interface RadioGroupBlock {
   items: RadioCard[];
 }
 
+export interface CurrentProgram {
+  starts_at: number;
+  ends_at: number;
+  title: string;
+  subtitle: string | null;
+  category: string | null;
+  genres: string[];
+  age_rating: number | null;
+  image: string | null;
+}
+
+/** A card of `GET /pages/tv/channel-groups/{id}`: the radio card plus the EPG keys of a TV channel. */
+export interface ChannelCard extends RadioCard {
+  current_program?: CurrentProgram | null;
+  epg_url?: string;
+}
+
+export interface TvChannelGroupBlock {
+  id: string;
+  title: string;
+  type: 'channel_group';
+  count: number;
+  protected: boolean;
+  items: ChannelCard[];
+}
+
+/** An item of `GET /channels`: a channel card with its group and without `current_program`. */
+export interface TvChannel extends Omit<ChannelCard, 'current_program'> {
+  group_id: string;
+}
+
+export interface TvChannelsList {
+  count: number;
+  items: TvChannel[];
+}
+
+export interface GuideProgramme {
+  starts_at: number;
+  ends_at: number;
+  title: string;
+  title_id: number | null;
+  subtitle: string | null;
+  description: string | null;
+  category: string | null;
+  genres: string[];
+  season: number | null;
+  episode: number | null;
+  part: number | null;
+  countries: string[];
+  year: string | null;
+  age_rating: number | null;
+  ratings: { kinopoisk: number | null; imdb: number | null };
+  image: string | null;
+  playable: false;
+}
+
+export interface ChannelGuide {
+  channel: {
+    id: string;
+    kind: 'channel';
+    title: string;
+    logo: string | null;
+    playable: boolean;
+    favorite: boolean;
+    capabilities: { archive: boolean; timeshift: boolean };
+    access: { protected: boolean; hidden: boolean };
+    epg_url: string;
+    play_url?: string;
+  };
+  count: number;
+  items: GuideProgramme[];
+}
+
 export interface ChannelStream {
   url: string;
 }

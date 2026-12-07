@@ -9,7 +9,7 @@ on purpose).
 
 Legend: **P0** = blocks release if broken, **P1** = should work, **P2** = nice to have covered.
 
-**65 cases total, 57 automated, 8 gaps** (`—` in Automated) — the rest need geo/IP control
+**102 cases total, 94 automated, 8 gaps** (`—` in Automated) — the rest need geo/IP control
 (2), dashboard-editor access (4), or a deliberate rate-limit exclusion (2); see "Remaining
 gaps" below for the breakdown and what each one would take.
 
@@ -42,6 +42,14 @@ gaps" below for the breakdown and what each one would take.
 | SET-03 | Catch-up is disabled | P1 | none | Inspect `catchup` | `enabled == 0` | `tests/session/settings.spec.ts` |
 | SET-04 | Catch-up window matches documented values | P2 | none | Inspect `catchup.delay` / `catchup.length` | `delay == 60`, `length == 1209480` (per spec example) | `tests/session/settings.spec.ts` |
 | SET-05 | No auth required | P1 | none | GET `/settings` with no cookies/headers beyond `Accept` | 200 | Implicit in every test (no auth is ever sent) |
+
+### 1.3 Server time — `GET /servertime`
+
+| ID | Title | Prio | Preconditions | Steps | Expected result | Automated |
+|----|-------|------|----------------|-------|------------------|-----------|
+| TIME-01 | Server time as Unix seconds | P1 | none | GET `/servertime` | 200; `servertime` schema; integer; rate-limit, no-cache and CORS headers | `tests/session/servertime.spec.ts` |
+| TIME-02 | It is the current time, read on every request | P2 | none | GET `/servertime` twice; compare with the local clock | Within 2 minutes of the local clock; the second call is not earlier than the first | `tests/session/servertime.spec.ts` |
+| TIME-03 | No `X-Api-Servertime` header | P2 | none | GET `/servertime` | The header v4 sends on every response is absent | `tests/session/servertime.spec.ts` |
 
 ## 2. Catalog
 
@@ -87,6 +95,32 @@ gaps" below for the breakdown and what each one would take.
 | RADIO-08 | Play a listed but non-free station | P1 | at least one non-free station | Same call on its id | 404 (API doesn't distinguish "not free" from "unknown" here) | `tests/catalog/radio.spec.ts` |
 | RADIO-09 | Stream URL is signed per request | P2 | a free station | Call play twice | The two `url` values differ | `tests/catalog/radio.spec.ts` |
 
+### 2.4 TV channels and guide — `GET /channels`, `GET /channels/{channel}/play` (TV), `GET /channels/{channel}/epg`
+
+| ID | Title | Prio | Preconditions | Steps | Expected result | Automated |
+|----|-------|------|----------------|-------|------------------|-----------|
+| TVCH-01 | Flat channel list | P0 | none | GET `/channels` | 200; `channelsList` schema; `count == items.length`; ids unique; rate-limit, cache and CORS headers | `tests/catalog/tv.spec.ts` |
+| TVCH-02 | `group_id` names a page group | P1 | none | Compare `/channels` with `/pages/tv` | Every `group_id` is a block id of `/pages/tv` and is never `1` (the virtual free group) | `tests/catalog/tv.spec.ts` |
+| TVCH-03 | Order is the TV page order | P1 | none | Compare `/channels` with the groups of `/pages/tv` | Same channel ids in the same order: by group, then by position | `tests/catalog/tv.spec.ts` |
+| TVCH-04 | An item is the group card plus `group_id` | P1 | none | Compare each item with its card in `/pages/tv/channel-groups/{id}` | Equal, except for `group_id` and the missing `current_program` | `tests/catalog/tv.spec.ts` |
+| TVCH-05 | `play_url` iff playable; no `favorite_url` | P1 | none | Inspect every item | `play_url == /free/v4/channels/{id}/play` when `playable`, absent otherwise; `favorite == false`; `kind == "channel"` | `tests/catalog/tv.spec.ts` |
+| TVCH-06 | No radio stations in the list | P2 | none | Compare with `/pages/radio/channel-group` | No station id is listed | `tests/catalog/tv.spec.ts` |
+| TVPLAY-01 | Play a free TV channel | P0 | a free TV channel | GET `/channels/{id}/play` | 200; `channelStream` schema; `https://` URL whose path is `/hls/{id}/index.m3u8` | `tests/catalog/tv.spec.ts` |
+| TVPLAY-02 | Play a channel by subscription | P1 | a non-free TV channel | GET `/channels/{id}/play` | 404; `error` schema | `tests/catalog/tv.spec.ts` |
+| EPG-01 | Guide of the default window | P0 | a free channel with a guide | GET `/channels/{id}/epg` | 200; `channelGuide` schema (see EPG-04); `count == items.length`; programmes in time order, starting between now − 14 days and now + 3 days | `tests/catalog/tv.spec.ts` |
+| EPG-02 | The guide names the channel as the list does | P1 | a free channel with a guide | Compare `channel` with the item of `/channels` | Same id, title, logo, `playable`, `capabilities`, `access`, `epg_url`, `play_url`; `favorite == false` | `tests/catalog/tv.spec.ts` |
+| EPG-03 | No programme plays | P1 | a free channel with a guide | Inspect every programme | `playable == false`; no `play_url` | `tests/catalog/tv.spec.ts` |
+| EPG-04 | Programmes carry `teleteka: false` (known API bug) | P1 | a free channel with a guide | Inspect every programme | **Spec says** the programme has no `teleteka` and the schema is closed; **the API sends** `teleteka: false`, so the guide fails the `guideProgramme` schema. Pinned; other guide tests drop the key before validating | `tests/catalog/tv.spec.ts` |
+| EPG-05 | A channel by subscription has a guide | P1 | a non-free channel with a guide | GET `/channels/{id}/epg` | 200; `channelGuide` schema; `channel.playable == false`, no `play_url` | `tests/catalog/tv.spec.ts` |
+| EPG-06 | `from` / `to` narrow the window | P1 | a free channel with programmes in the last 3 hours | GET `/channels/{id}/epg?from=now−3h&to=now` | Every programme starts inside the window | `tests/catalog/tv.spec.ts` |
+| EPG-07 | A wider window is clamped | P1 | a free channel with a guide | `from = now − 60 days`, `to = now + 60 days` | 200; every programme starts between now − 14 days and now + 8 days | `tests/catalog/tv.spec.ts` |
+| EPG-08 | A window wholly outside the limits (known API bug) | P2 | a free channel with a guide | `from`/`to` 30…20 days back, then 20…30 days ahead | **Documented:** clamped, so nothing starts there. **Observed:** the whole guide comes back (bounds beyond a limit are dropped, not clamped). Pinned; to be confirmed with the developers | `tests/catalog/tv.spec.ts` |
+| EPG-09 | `title_id` keeps one title | P2 | a programme with a `title_id` | `?title_id={id}` | 200; every programme has that `title_id`; not more than the full guide | `tests/catalog/tv.spec.ts` |
+| EPG-10 | Non-integer `from`, `to`, `title_id` | P1 | a free channel with a guide | Each one set to `abc` | 422; `validationError` schema; `errors` has exactly that key | `tests/catalog/tv.spec.ts` |
+| EPG-11 | Unknown channel | P0 | none | GET `/channels/does-not-exist/epg` | 404; `error` schema | `tests/catalog/tv.spec.ts` |
+| EPG-12 | A radio station has no guide | P1 | none | GET `/channels/{station}/epg` | 404 | `tests/catalog/tv.spec.ts` |
+| EPG-13 | A TV channel without an EPG channel | P2 | a channel without `epg_url` (none right now) | GET `/channels/{id}/epg` | 404 | `tests/catalog/tv.spec.ts` |
+
 ## 3. Interface
 
 ### 3.1 Pages — `GET /pages/{slug}`
@@ -112,6 +146,24 @@ gaps" below for the breakdown and what each one would take.
 | BLK-07 | `slider` posters are never decorated | P2 | a live `slider` block | Inspect a poster URL | No `badge`/`logo` query params, only resize | `tests/interface/blocks.spec.ts` |
 | BLK-08 | `promo` block's `block_data` only has set fields | P2 | a live `promo` block | Inspect `block_data` | Only the fields the dashboard actually set are present | `tests/interface/blocks.spec.ts` (opportunistic — skips if no promo block is live) |
 | BLK-09 | Titles not released in caller's country are dropped and not counted | P2 | a title restricted from the caller's country | Fetch a block containing it | Title absent from `items`; `count` excludes it | — (geo-dependent) |
+
+### 3.3 TV page and channel groups — `GET /pages/tv`, `GET /pages/tv/channel-groups/{id}`
+
+| ID | Title | Prio | Preconditions | Steps | Expected result | Automated |
+|----|-------|------|----------------|-------|------------------|-----------|
+| TVPG-01 | TV page layout | P0 | none | GET `/pages/tv` | 200; `page` schema; slug `tv`; the first item is the free group `1`; ids unique; rate-limit, cache and CORS headers | `tests/interface/tv.spec.ts` |
+| TVPG-02 | Every block links to its group | P1 | none | Inspect the items | `type == channel_group`; `block_url == /free/v4/pages/tv/channel-groups/{id}` | `tests/interface/tv.spec.ts` |
+| TVPG-03 | A group without channels is left out | P2 | none | Inspect `count` of every item | Greater than 0 | `tests/interface/tv.spec.ts` |
+| TVGRP-01 | Each group matches the page entry | P0 | none | GET `/pages/tv/channel-groups/{id}` for each item | 200; `channelGroupBlock` schema; `id`, `title`, `count`, `protected` equal the page item; `items.length == count` | `tests/interface/tv.spec.ts` |
+| TVGRP-02 | Headers | P1 | none | GET a group | Rate-limit, `Cache-Control: no-cache, private`, CORS | `tests/interface/tv.spec.ts` |
+| TVGRP-03 | `protected` follows the channels | P2 | none | Inspect every group | `protected` is true exactly when a channel has `access.protected` | `tests/interface/tv.spec.ts` |
+| TVGRP-04 | `play_url` iff playable; no `favorite_url` | P1 | none | Inspect every channel | `play_url == /free/v4/channels/{id}/play` when `playable`, absent otherwise; `favorite == false`; `kind == "channel"` | `tests/interface/tv.spec.ts` |
+| TVGRP-05 | `epg_url` and `current_program` come together | P1 | none | Inspect every channel | Both present (`epg_url == /free/v4/channels/{id}/epg`) or neither | `tests/interface/tv.spec.ts` |
+| TVGRP-06 | The free group is the playable channels | P0 | none | Compare group `1` with the others | Same ids; every channel of group `1` is playable | `tests/interface/tv.spec.ts` |
+| TVGRP-07 | A channel is in one group | P2 | none | Collect ids of the groups other than `1` | No id twice | `tests/interface/tv.spec.ts` |
+| TVGRP-08 | `current_program` is on air now | P1 | a free channel with a programme on air | GET group `1`, then `/servertime` | `currentProgram` schema; `starts_at ≤ servertime ≤ ends_at` (10 s margin) | `tests/interface/tv.spec.ts` |
+| TVGRP-09 | Unknown group | P0 | none | GET `/pages/tv/channel-groups/999999` | 404; `error` schema | `tests/interface/tv.spec.ts` |
+| TVGRP-10 | Id that is not a positive integer | P2 | none | GET with `0`, `-1`, `abc` | 404 | `tests/interface/tv.spec.ts` |
 
 ## 4. Cross-cutting
 

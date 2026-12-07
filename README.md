@@ -82,7 +82,7 @@ not just the host name).
 - `src/api/types.ts` — response TypeScript types mirroring the schemas.
 - `tests/fixtures.ts` — extends Playwright's `test` with an `api` client and worker-scoped
   fixtures (`dashboardPage`, `dashboardBlocks`, `servicesList`, `settingsBody`,
-  `radioGroupBlock`, `sampleContent`, `sampleContentDetails`, `freeRadioChannel`) that
+  `radioGroupBlock`, `sampleContent`, `sampleContentDetails`, `freeRadioChannel`, `tvPage`, `tvGroups`, `tvChannels`, `freeTvChannel`, `paidTvChannel`) that
   fetch real, currently-live data once per worker and share it across every test that
   needs it. Use `dashboardBlocks` with the `findCard`/`findBlockOfType` helpers to
   discover a card or block, rather than fetching blocks again —
