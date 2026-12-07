@@ -1,15 +1,6 @@
-import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 import 'dotenv/config';
 import { baseURL, uiBaseUrl } from './src/config';
-
-// A fresh, cookie-less visit to `uiBaseUrl` lands on a login/landing page, not the
-// dashboard — the anonymous web client still expects a session (see README "Browser
-// UI tests: session"). Never committed (see .gitignore); each developer generates
-// their own with:
-//   npx playwright codegen --save-storage=ui-tests/.auth/storageState.json <UI_BASE_URL>
-const UI_STORAGE_STATE_PATH = 'ui-tests/.auth/storageState.json';
-const uiStorageState = existsSync(UI_STORAGE_STATE_PATH) ? UI_STORAGE_STATE_PATH : undefined;
 
 export default defineConfig({
   fullyParallel: true,
@@ -42,15 +33,13 @@ export default defineConfig({
     {
       name: 'browser-ui',
       testDir: './ui-tests',
-      // All tests share one real logged-in session (storageState above) — running
-      // them concurrently makes the site itself flaky (confirmed: 3/4 tests fail on
-      // page load with 6 workers, 4/4 pass reliably at workers: 1), so this project
-      // is pinned to a single worker regardless of the global default.
+      // Running these concurrently makes the site itself flaky (confirmed: 3/4 tests
+      // fail on page load with 6 workers, 4/4 pass reliably at workers: 1), so this
+      // project is pinned to a single worker regardless of the global default.
       workers: 1,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: uiBaseUrl,
-        storageState: uiStorageState,
         // Always visible, not headless: this project is small and meant to be
         // watched, not run unattended in CI (which can't reach the site anyway —
         // see README "CI").

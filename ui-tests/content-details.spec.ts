@@ -1,4 +1,4 @@
-import { test, expect, openFirstTitleDetails, titleBanner, titleHeading, WATCH_BUTTON_NAME } from './fixtures';
+import { test, expect, openFirstTitleDetails, titleBanner, titleHeading, watchControl } from './fixtures';
 
 /**
  * Coverage for the title details page (/home/itm) opened from a dashboard
@@ -21,17 +21,26 @@ test.describe('content details', () => {
     // change per title) — just that the block itself renders.
     await expect(info.locator('.ratings')).toBeVisible();
 
-    await expect(page.getByRole('button', { name: WATCH_BUTTON_NAME })).toBeVisible();
+    await expect(watchControl(page)).toBeVisible();
   });
 
-  test('description tab shows the cast', async ({ page }) => {
+  test('description tab shows the description in full', async ({ page }) => {
     await openFirstTitleDetails(page);
+    // The banner cuts the description short ("...", confirmed live); the tab has it whole.
+    const bannerText = (await titleBanner(page).locator('.description').innerText()).trim();
+    const start = bannerText.replace(/\.{3}$|…$/, '').slice(0, 40);
 
     // "Описание" is the default active tab for a movie, but a series
     // defaults to "Серии" instead (confirmed live on "Холод") — clicked
     // explicitly rather than assumed already active, so this works for both.
     await page.getByText('Описание', { exact: true }).click();
-    await expect(page.getByText('Актеры:', { exact: true })).toBeVisible();
+    await expect(page.locator('.tabs .item.active', { hasText: 'Описание' })).toBeVisible();
+    // The cast is not checked: the Free API's `actors` is empty for many titles,
+    // and the client then shows no "Актеры:" line at all (confirmed live).
+    // The description appears twice on the page once the tab is open: banner and tab.
+    await expect
+      .poll(() => page.evaluate((text) => document.body.innerText.split(text).length - 1, start), { message: 'copies of the description' })
+      .toBeGreaterThanOrEqual(2);
   });
 
   test('trailers tab renders without navigating away', async ({ page }) => {

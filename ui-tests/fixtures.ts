@@ -1,15 +1,14 @@
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
-import type { ServiceId } from '../src/api/types';
 import { assertValidUiBaseUrl } from '../src/config';
 
 /**
- * Matches both "Смотреть" (watch) and "Продолжить: HH:MM" (continue watching,
- * shown once the account has progress on a title) — the two valid states of
- * the same button. Shared so the dashboard's readiness wait and every spec
- * asserting on this button test the exact same label, not two copies that
- * could silently drift apart if the UI copy ever changes.
+ * The label of the watch control: "Смотреть" (watch). Shared so the dashboard's
+ * readiness wait and every spec asserting on it test the exact same label, not two
+ * copies that could silently drift apart if the UI copy ever changes. A title
+ * someone has started shows "Продолжить: HH:MM" instead, but an anonymous visitor
+ * has no progress, so that state never comes up here.
  */
-export const WATCH_BUTTON_NAME = /^(Смотреть|Продолжить)/;
+export const WATCH_BUTTON_NAME = /^Смотреть/;
 
 /**
  * Hovers a top-nav dropdown item (Видеотека/Радио/Телевидение/...) to open it.
@@ -28,12 +27,20 @@ export async function hoverNavDropdown(page: Page, label: string): Promise<void>
 }
 
 /**
- * The title-details banner (movie or series at /home/itm, /favorites/itm, or a
+ * The title-details banner (movie or series at /home/itm, or a
  * station's /radio/{id} page — same banner component throughout): heading,
  * tags, description, ratings, buttons, back button.
  */
 export function titleBanner(page: Page): Locator {
   return page.locator('.banner__info__content');
+}
+
+/**
+ * The details page's watch control: «Смотреть», a link to /watch/ in client 4.0 (it
+ * was a button before, hence the `button` alternative).
+ */
+export function watchControl(page: Page): Locator {
+  return titleBanner(page).locator('a.main-button, button.main-button').filter({ hasText: WATCH_BUTTON_NAME });
 }
 
 /**
@@ -52,18 +59,16 @@ export function radioStationLinks(page: Page): Locator {
 }
 
 /**
- * Shared base for browser UI tests. A fresh, cookie-less visit to `/home` lands
- * on a login/landing page instead of the dashboard — there's no anonymous entry;
- * these tests run against a real (subscriber) session (see README "Browser UI
- * tests: session"). This `goto('/home')` + skip check is an auto fixture so
- * every spec gets one clear skip when there's no session yet, instead of each
- * test timing out on its own first assertion.
+ * Shared base for browser UI tests. The web client opens anonymously on the Free
+ * API (header «Войти», no search, no «Избранное», every video library locked), so
+ * these tests run with no login and no saved session. `goto('/home')` is an auto
+ * fixture so every spec starts on a dashboard that has really loaded.
  *
- * It also waits for real hero-slider content before returning: the SPA shell
- * (nav bar included) loads before its data does, so a test that runs right
- * after `goto()` — even after the nav bar appears — can still catch the
- * dashboard mid-skeleton (confirmed via a trace: nav visible, but 0 headings
- * and no slider counter yet, both still shimmer placeholders).
+ * It waits for real hero-slider content before returning: the SPA shell (nav bar
+ * included) loads before its data does, so a test that runs right after `goto()` —
+ * even after the nav bar appears — can still catch the dashboard mid-skeleton
+ * (confirmed via a trace: nav visible, but 0 headings and no slider counter yet,
+ * both still shimmer placeholders).
  */
 export const test = base.extend<{ dashboardHome: void }>({
   dashboardHome: [
@@ -79,17 +84,10 @@ export const test = base.extend<{ dashboardHome: void }>({
         await banner.locator('.cmpboxbtnno').click();
       });
       await page.goto('/home');
-      // Waits for whichever shows up first rather than checking the login field
-      // once: with no cookies the site redirects to /login before `load`, but an
-      // expired saved session can reach /home first and only bounce to the
-      // login page once its first API call is rejected.
-      const loginField = page.getByPlaceholder('Номер абонемента');
-      const watchButton = page.getByRole('button', { name: WATCH_BUTTON_NAME }).first();
-      await loginField.or(watchButton).first().waitFor();
-      test.skip(
-        await loginField.isVisible(),
-        'No valid session — see README "Browser UI tests: session" to (re)generate ui-tests/.auth/storageState.json.',
-      );
+      await page.getByRole('button', { name: WATCH_BUTTON_NAME }).first().waitFor();
+      // A cookie-less visit must come up as a guest: a header with «Войти» is
+      // the client running on the Free API, which is what this suite is about.
+      await expect(page.locator('header').getByRole('link', { name: 'Войти' }), 'the client did not open anonymously').toBeVisible();
       await use();
     },
     { auto: true },
@@ -97,50 +95,36 @@ export const test = base.extend<{ dashboardHome: void }>({
 });
 
 /**
- * Opens a service's catalog page (e.g. `startru` → /vod/startru) via an in-app
- * click, not `page.goto()`: a direct full-page navigation to `/vod/{service}`
- * bounces back to `/home` — confirmed live, the SPA doesn't hydrate that route
- * from a cold load, only from client-side routing. Picks the menu entry by its
- * href, not its visible name: two entries are both named "Медиатека"
- * (`mediateka` and `mediatekafree`). Call after `dashboardHome` (an auto
- * fixture, so any test using `test` from this module already has it).
+ * Clicks a service's entry in the "Видеотека" menu. For an anonymous visitor every
+ * entry is locked (`popover__row--disabled`, a padlock icon, no link): the click
+ * does not open `/vod/{service}`, it opens a "доступна в подписке" dialog instead.
+ * Entries are told apart by their visible name, as there is no href to go by.
  */
-export async function openCatalog(page: Page, serviceId: ServiceId): Promise<void> {
+export async function clickLockedCatalog(page: Page, name: string): Promise<void> {
   await hoverNavDropdown(page, 'Видеотека');
-  await page.locator(`header a[href="/vod/${serviceId}"]`).click();
-  await page.waitForURL(`**/vod/${serviceId}`);
-}
-
-/**
- * The first card in the current page's "Продолжить просмотр" row, if the
- * account has one: real `<a href="/watch/{service}/...">` links going straight
- * to the player rather than to a details page (not all of them carry a `t=`
- * resume position, so that can't be used to find them). The row lives on the
- * dashboard (/home) and, for a service with something in progress, on that
- * service's catalog page too. `null` when the row isn't on the page, i.e.
- * nothing is in progress right now.
- *
- * Waits for the row's title before deciding: the page's shell renders before
- * its rows' data does, so an immediate check can miss a row that's still
- * loading. Once the row is there, its card must render, so a broken row fails
- * instead of turning into a skip.
- */
-export async function firstContinueWatchingLink(page: Page): Promise<Locator | null> {
-  const rowTitle = page.locator('.block-title', { hasText: /^\s*Продолжить просмотр\s*$/ });
-  const hasRow = await rowTitle.waitFor({ timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  if (!hasRow) return null;
-  // The row's container is the title's grandparent (title → header bar → row,
-  // the same block structure as every other row), so only its own cards count.
-  const link = rowTitle.locator('xpath=../..').locator('a[href^="/watch/"]').first();
-  await link.waitFor();
-  return link;
+  await page
+    .locator('header .popover__row--disabled')
+    .filter({ has: page.locator('.title', { hasText: new RegExp(`^\\s*${name}\\s*$`) }) })
+    .click();
 }
 
 /** How long one dashboard row may take to replace its placeholders with cards. */
 const ROW_LOAD_TIMEOUT = 20_000;
+
+/**
+ * The first card of a row that is actually on screen. A row is a looping carousel:
+ * its DOM starts with copies of the last cards, parked thousands of pixels left of
+ * the row (confirmed live: x = -5152), so `.first()` is a card nobody can click.
+ */
+async function cardInView(row: Locator, cards: Locator): Promise<Locator> {
+  const rowBox = (await row.boundingBox())!;
+  for (const card of await cards.all()) {
+    const box = await card.boundingBox();
+    const middle = box ? box.x + box.width / 2 : NaN;
+    if (middle >= rowBox.x && middle <= rowBox.x + rowBox.width) return card;
+  }
+  throw new Error('A dashboard row has title cards, but none of them is on screen.');
+}
 
 /**
  * The dashboard's first title card: a real `<a href="/home/itm?...">` link to a
@@ -163,17 +147,17 @@ export async function firstTitleCard(page: Page): Promise<Locator> {
   const rows = page.locator('.video-slider');
   await rows.first().waitFor();
   for (const row of (await rows.all()).slice(0, 5)) {
-    const card = row.locator('a.video-item__link[href^="/home/itm"]').first();
+    const cards = row.locator('a.video-item__link[href^="/home/itm"]');
     const placeholder = row.locator('.animation--shine').first();
     await row.scrollIntoViewIfNeeded();
     const rowState = async () =>
-      (await card.count()) > 0 ? 'has titles' : (await placeholder.count()) > 0 ? 'loading' : 'no titles';
+      (await cards.count()) > 0 ? 'has titles' : (await placeholder.count()) > 0 ? 'loading' : 'no titles';
     // A still-loading row gets its own budget on top of the test's: otherwise
     // the 30 s test timeout (partly spent on the dashboard itself) usually fires
     // first and hides this clearer "row still loading" failure.
     if ((await rowState()) === 'loading') test.info().setTimeout(test.info().timeout + ROW_LOAD_TIMEOUT);
     await expect.poll(rowState, { message: 'dashboard row still loading', timeout: ROW_LOAD_TIMEOUT }).not.toBe('loading');
-    if ((await card.count()) > 0) return card;
+    if ((await cards.count()) > 0) return await cardInView(row, cards);
   }
   throw new Error('None of the first 5 dashboard rows has title cards.');
 }

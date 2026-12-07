@@ -47,7 +47,7 @@ one of:
 - **ALL PASSED** (green): every test that ran passed. The usual handful of skips is
   expected. These tests need live data the dashboard doesn't always have.
 - **NOTHING PASSED — every test was skipped** (amber): nothing was actually checked,
-  e.g. the browser tests with no valid session.
+  e.g. every test of a project skipping on the same missing data.
 - **N FAILED** (red): each failure is listed with its full error, code snippet and
   trace path. If the run also stopped early, the headline says so, e.g.
   `2 FAILED — run interrupted, 40 never ran`.
@@ -60,9 +60,8 @@ one of:
 Three more sections can appear even on a green run. **Known issues** lists tests
 that passed but recorded a documented product problem, e.g. the player silently
 returning to the previous page. **Skipped** lists every skipped test under the reason
-it gave (no matching live data, no session, ...), so a skip that shouldn't have
-happened is easy to spot. **Errors outside tests** is self-explanatory. A
-`browser-ui` trace is marked as containing session cookies (see below).
+it gave (no matching live data, ...), so a skip that shouldn't have
+happened is easy to spot. **Errors outside tests** is self-explanatory.
 
 Point the API project at a different environment by setting `API_HOST` in `.env`
 (`free-dashboard.kartina.tv`, `free-dashboard-dev.kartina.tv`, or `localhost` — the values
@@ -96,74 +95,45 @@ not just the host name).
 - `tests/session`, `tests/catalog`, `tests/interface` mirror the doc's own tag groups
   (Session, Catalog, Interface).
 - `ui-tests/` — the `browser-ui` project. Tests the real web client at
-  `https://playtest.kartina.tv` — dashboard, title details, player, catalog, radio,
-  favorites, nav — not the API directly. **Runs as a real (subscriber) session, not
-  the API's anonymous model**: there's no public anonymous entry into the web client
-  (see "Browser UI tests: session" below), so what these tests see includes
-  account-specific state the Free API never has — watch progress ("Продолжить: HH:MM"
-  instead of "Смотреть"), favorites, personalized recommendations. Don't assume
-  Free-API invariants (`progress` always null, `favorite` always false, etc.) hold
-  here; assert on what the UI actually does. Card links are discovered, never
-  hardcoded — the same approach `tests/fixtures.ts` uses for live API data — except
-  the dashboard's own hero slider, whose slides route via plain buttons with no href
-  (client-side routing), and the favorites tiles, plain divs that need a real click;
-  every other grid/row of cards (dashboard blocks, catalog, search results) is a real
-  `<a>` link. Dashboard rows load their cards only once scrolled near the viewport,
-  so `firstTitleCard` in `ui-tests/fixtures.ts` scrolls them into view.
+  `https://playtest.kartina.tv` — dashboard, title details, player, radio, nav — not the
+  API directly. **Runs anonymously, with no login**: since client 4.0 the client opens
+  on the Free API (see "Browser UI tests: anonymous client" below). Card links are
+  discovered, never hardcoded — the same approach `tests/fixtures.ts` uses for live API
+  data — except the dashboard's own hero slider, whose slides route via plain buttons
+  with no href (client-side routing); every other grid/row of cards is a real `<a>`
+  link. Dashboard rows load their cards only once scrolled near the viewport and loop
+  (the first card in the DOM is off screen), so `firstTitleCard` in
+  `ui-tests/fixtures.ts` scrolls a row into view and picks a card that is on screen.
   - `dashboard.spec.ts` — `/home` loads, the hero slider and its title blocks render
     with real content, slider pagination works.
   - `content-details.spec.ts` — opening a card shows a details page
-    (title/genres/year/description/ratings/cast); the description and trailers tabs
+    (title/genres/year/description/ratings); the description and trailers tabs
     both work for a movie and a series (which default to different tabs).
-  - `player.spec.ts` — opening a title from the dashboard's "Продолжить просмотр"
-    row (or, when the account has nothing in progress, from the first title's
-    "Смотреть" button) either plays or shows a clear outcome: a "Контент не доступен" message, or (found
+  - `player.spec.ts` — opening the first title from the dashboard and pressing its
+    "Смотреть" either plays or shows a clear outcome: a "Контент не доступен" message, or (found
     via trace inspection) a fatal stream error that silently returns to the previous
     page with no message at all. That last one still passes but is recorded as a `known-issue`
     annotation, which both local reporters list even on an all-green run.
-  - `catalog.spec.ts` — `/vod/{service}` renders real titles for a few differently
-    branded services (START, Wink, PREMIER).
+  - `catalog.spec.ts` — every video library in the «Видеотека» menu is locked for a
+    guest: a click opens the "доступна в подписке" dialog, not `/vod/{service}`.
   - `radio.spec.ts` — the "Радио" nav dropdown lists real stations; opening one plays
     and can be paused. There's no separate station-list page — each station goes
     straight to its own `/radio/{id}` page.
-  - `favorites-and-nav.spec.ts` — `/favorites` shows this account's real favorited
-    titles and opens one; the "Телевидение" dropdown lists real channel categories;
-    search returns real results.
+  - `favorites-and-nav.spec.ts` — the "Телевидение" dropdown lists real channel
+    categories; a guest has no search and no «Избранное», only «Войти».
 
-### Browser UI tests: session
+### Browser UI tests: anonymous client
 
-A completely fresh, cookie-less visit to `UI_BASE_URL` lands on a login/landing page
-instead of the dashboard — reaching `/home` needs a real session, and there's no
-public URL that bootstraps one anonymously (the "Бесплатная версия" link on that
-landing page just goes to the marketing site, `www.kartina.tv`; it isn't a guest
-login). Confirmed on both `play.kartina.tv` and `playtest.kartina.tv`. This is a real
-gap between the documented anonymous Free API and the web client's actual behavior,
-worth raising with whoever owns the frontend if a true anonymous flow is expected to
-exist — not something to route around further here.
+Client 4.0 opens anonymously: a cookie-less visit to `UI_BASE_URL` lands on `/home`
+and the client talks to the production Free API (`iptv12.kartina.tv/free/v4`), the one
+the `free-api` project tests. So `browser-ui` needs no login and no saved session, and
+nothing to generate. The `dashboardHome` fixture checks that the header shows «Войти»,
+so a client that came up logged in fails instead of being tested by accident.
 
-Until (and unless) that's resolved, `ui-tests/fixtures.ts` needs a saved session to
-run past the landing page. Generate your own locally (never commit it — already
-`.gitignore`d):
-
-```bash
-npx playwright codegen --save-storage=ui-tests/.auth/storageState.json "$UI_BASE_URL"
-```
-
-Log in in the window that opens, then close it — `playwright.config.ts` picks up
-`ui-tests/.auth/storageState.json` automatically if it exists. Without it, every
-`browser-ui` test `test.skip()`s itself with a clear reason instead of timing out.
-
-While you're in that window, also answer the cookie banner ("Мы ценим вашу
-приватность!") with **Отклонить все** before closing it, so the choice is saved
-into `storageState.json`. Otherwise the banner comes back in every test.
-`ui-tests/fixtures.ts` still dismisses it automatically, but then each test pays
-for an extra round-trip.
-
-**Don't share `browser-ui` traces.** A failed test keeps its `trace.zip`, and for this
-project the trace's network log records the logged-in session's cookies (Playwright
-can't leave the network log out of a trace). Attaching one to a bug report hands over
-the session. Both reporters flag these traces next to the path; for a bug report, use
-screenshots from the trace or describe the steps instead.
+A guest sees less than a subscriber: no search, no «Избранное», no «Продолжить
+просмотр» row, and every video library in the menu is locked behind a subscription.
+Those parts of the client are covered by the subscriber suite in
+`~/wrk/kartina-api-v4-tests`, which logs in through the client's form on staging.
 
 ## CI
 

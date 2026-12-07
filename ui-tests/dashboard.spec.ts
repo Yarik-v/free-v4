@@ -9,8 +9,11 @@ import { test, expect, firstTitleCard } from './fixtures';
  */
 test.describe('/home — dashboard', () => {
   test('loads with the top navigation visible', async ({ page }) => {
-    await expect(page.getByRole('link', { name: 'Избранное' }).first()).toBeVisible();
-    await expect(page.getByPlaceholder('Поиск')).toBeVisible();
+    const header = page.locator('header');
+    for (const item of ['Телевидение', 'Видеотека', 'Радио']) {
+      await expect(header.getByText(item, { exact: true })).toBeVisible();
+    }
+    await expect(header.getByRole('link', { name: 'Войти' })).toBeVisible();
   });
 
   test('renders the hero slider with a real title on the current slide', async ({ page }) => {
